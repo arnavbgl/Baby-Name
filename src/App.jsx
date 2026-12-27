@@ -6,6 +6,13 @@ import "./App.css";
 
 const NameModal = lazy(() => import('./components/NameModal.jsx'));
 
+// Base URL of the Express backend that powers name generation.
+// Set VITE_API_URL in production (see .env.example). In local development
+// it falls back to the backend running on port 3000.
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:3000" : "");
+
 function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [activeTheme, setActiveTheme] = useState('Discover');
@@ -23,6 +30,7 @@ function App() {
   const [isLoadingGemini, setIsLoadingGemini] = useState(false);
   const [allNames, setAllNames] = useState(babyNamesData);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [geminiError, setGeminiError] = useState('');
 
   useEffect(() => {
     const savedFavorites = JSON.parse(localStorage.getItem('favorites'));
@@ -111,6 +119,7 @@ function App() {
   const handleSearchChange = (e) => {
     setSearchTerm(e.target.value);
     if (e.target.value.trim() === '') setgeminiNames([]);
+    setGeminiError('');
     setVisibleCount(15);
   };
 
@@ -157,30 +166,45 @@ function App() {
 
   const fetchGeminiNames = async () => {
     if (!searchTerm.trim()) {
-      alert("Please enter a name before searching.");
+      setGeminiError("Please enter a name or word first, then search.");
+      return;
+    }
+
+    if (!API_URL) {
+      setGeminiError(
+        "Name generation isn't available on this deployment yet. You can still browse, search and save names from the collection below."
+      );
       return;
     }
 
     try {
       setIsLoadingGemini(true);
-      const response = await fetch("http://localhost:3000/chat", {
+      setGeminiError('');
+      const response = await fetch(`${API_URL.replace(/\/$/, "")}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: searchTerm.trim() }),
       });
 
+      if (!response.ok) {
+        throw new Error(`Backend responded with ${response.status}`);
+      }
+
       const result = await response.json();
       let parsed = result.data;
       if (typeof parsed === "string") parsed = JSON.parse(parsed);
 
-      if (Array.isArray(parsed)) {
+      if (Array.isArray(parsed) && parsed.length > 0) {
         setgeminiNames(parsed);
       } else {
-        alert("No names found.");
+        setgeminiNames([]);
+        setGeminiError("No new names came back for that search — try a different name or word.");
       }
     } catch (error) {
       console.error("Failed to fetch from backend:", error);
-      alert("Something went wrong");
+      setGeminiError(
+        "Couldn't reach the name generator right now. Please check your connection and try again in a moment."
+      );
     } finally {
       setIsLoadingGemini(false);
     }
@@ -265,6 +289,23 @@ function App() {
         {isLoadingGemini && (
           <div className="loader" style={{ color: isDarkMode ? "#ffffff" : "#222222" }}>
             ✨ Generating with Gemini...
+          </div>
+        )}
+
+        {geminiError && (
+          <div
+            role="status"
+            style={{
+              maxWidth: '640px',
+              margin: '20px auto',
+              padding: '14px 18px',
+              borderRadius: '12px',
+              textAlign: 'center',
+              background: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+              color: isDarkMode ? '#f1f1f1' : '#333333',
+            }}
+          >
+            {geminiError}
           </div>
         )}
 
